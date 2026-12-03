@@ -1,6 +1,8 @@
 use axum::{routing::post, Router};
 use axum::{extract, Json};
 use axum_server::tls_rustls::RustlsConfig;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::ServerConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,21 +30,22 @@ async fn run_https_server(port: u16) {
   let tls_key = std::env::var("MOCK_CRYPTO_KEY").expect("No key given");
   let tls_cert = std::env::var("MOCK_CRYPTO_CERT").expect("No cert given");
 
-  let key_bytes = tls_key.as_bytes().to_vec();
-  let cert_bytes = tls_cert.as_bytes().to_vec();
-
-  let cert_chain: Vec<rustls::Certificate> = rustls_pemfile::certs(&mut cert_bytes.as_ref())
-    .map(|certs| 
-      certs.into_iter().map(rustls::Certificate).collect()
-    )
+  let cert_chain: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(tls_cert.as_bytes())
+    .collect::<Result<_, _>>()
     .expect("Failed to parse cert");
 
-  let keys = rustls_pemfile::pkcs8_private_keys(&mut key_bytes.as_ref()).expect("Failed to parse pk");
+  let key = PrivatePkcs8KeyDer::pem_slice_iter(tls_key.as_bytes())
+    .next()
+    .expect("No private key given")
+    .expect("Failed to parse pk");
 
-  let tls_cfg = ServerConfig::builder()
-    .with_safe_defaults()
+  let tls_cfg = ServerConfig::builder_with_provider(std::sync::Arc::new(
+    rustls::crypto::aws_lc_rs::default_provider(),
+  ))
+    .with_safe_default_protocol_versions()
+    .expect("Failed to set protocol versions")
     .with_no_client_auth()
-    .with_single_cert(cert_chain, rustls::PrivateKey(keys.get(0).unwrap().clone()))
+    .with_single_cert(cert_chain, PrivateKeyDer::Pkcs8(key))
     .expect("Failed to build server");
   let tls_cfg = std::sync::Arc::new(tls_cfg);
 
@@ -59,8 +62,10 @@ async fn run_http_server(port: u16) {
   let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
   let router = get_router();
   println!("Starting http mock e3 on {port}");
-  axum::Server::bind(&addr)
-      .serve(router.into_make_service())
+  let listener = tokio::net::TcpListener::bind(addr)
+      .await
+      .expect("Could not bind http server");
+  axum::serve(listener, router)
       .await
       .expect("Could not bind http server");
 }
