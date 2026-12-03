@@ -37,7 +37,7 @@ chrono = "0.4.23"
 rand = "^0.8"
 tls-parser = { version = "0.12.2" }
 ppp = { version = "2.2.0" }
-tokio-rustls = { version = "0.24.1", features = ["dangerous_configuration"] }
+tokio-rustls = { workspace = true }
 sys-info = "0.9.1"
 cadence.workspace = true
 httparse = "1.8.0"
