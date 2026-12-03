@@ -1,3 +1,4 @@
+use crate::base_tls_client::https_connector::HttpsConnector;
 use crate::{ContextError, EnclaveContext};
 use hyper::client::connect::Connect;
 use hyper::{client::HttpConnector, header, Body, Client, Method, Request, Uri};
@@ -47,7 +48,7 @@ pub struct HealthcheckAgent<C> {
 
 const DEFAULT_HEALTHCHECK_BUFFER_SIZE_LIMIT: usize = 10;
 
-impl HealthcheckAgent<hyper_rustls::HttpsConnector<HttpConnector>> {
+impl HealthcheckAgent<HttpsConnector> {
     pub fn build_tls_agent(
         customer_process_port: u16,
         interval: std::time::Duration,
@@ -67,19 +68,13 @@ impl HealthcheckAgent<hyper_rustls::HttpsConnector<HttpConnector>> {
         )
     }
 
-    fn build_tls_client() -> hyper::Client<hyper_rustls::HttpsConnector<HttpConnector>, Body> {
+    fn build_tls_client() -> hyper::Client<HttpsConnector, Body> {
         use crate::base_tls_client::{
             tls_client_config::get_tls_client_config, OpenServerCertVerifier,
         };
-        use hyper_rustls::HttpsConnectorBuilder;
         let cert_verifier = std::sync::Arc::new(OpenServerCertVerifier);
         let tls_client_config = get_tls_client_config(cert_verifier);
-        let https_connector = HttpsConnectorBuilder::new()
-            .with_tls_config(tls_client_config)
-            .https_only()
-            .enable_all_versions()
-            .build();
-        Client::builder().build(https_connector)
+        Client::builder().build(HttpsConnector::new(tls_client_config))
     }
 }
 

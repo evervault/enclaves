@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use hyper::client::conn::{Connection as HyperConnection, SendRequest};
 
 use hyper::{Body, Response};
-use tokio_rustls::rustls::{ClientConfig, OwnedTrustAnchor, RootCertStore, ServerName};
+use tokio_rustls::rustls::{pki_types::ServerName, ClientConfig, RootCertStore};
 use tokio_rustls::{client::TlsStream, TlsConnector};
 
 use crate::connection::{self, Connection};
@@ -19,33 +19,26 @@ pub trait AcmeClientInterface: Default {
 #[derive(Clone)]
 pub struct AcmeClient {
     tls_connector: TlsConnector,
-    server_name: ServerName,
+    server_name: ServerName<'static>,
     port: u16,
 }
 
 impl Default for AcmeClient {
     fn default() -> Self {
-        let server_name = ServerName::try_from(configuration::get_acme_host().as_str())
-            .expect("Hardcoded hostname");
+        let server_name =
+            ServerName::try_from(configuration::get_acme_host()).expect("Hardcoded hostname");
 
         Self::new(server_name)
     }
 }
 
 impl AcmeClient {
-    pub fn new(server_name: ServerName) -> Self {
-        let mut root_cert_store = RootCertStore::empty();
-
-        root_cert_store.add_trust_anchors(webpki_roots::TLS_SERVER_ROOTS.iter().map(|ta| {
-            OwnedTrustAnchor::from_subject_spki_name_constraints(
-                ta.subject.as_ref(),
-                ta.subject_public_key_info.as_ref(),
-                ta.name_constraints.as_ref().map(|nc| nc.as_ref()),
-            )
-        }));
+    pub fn new(server_name: ServerName<'static>) -> Self {
+        let root_cert_store = RootCertStore {
+            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+        };
 
         let config = ClientConfig::builder()
-            .with_safe_defaults()
             .with_root_certificates(root_cert_store)
             .with_no_client_auth();
 

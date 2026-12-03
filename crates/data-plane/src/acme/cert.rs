@@ -9,7 +9,7 @@ use openssl::{
 };
 
 use serde_json::json;
-use tokio_rustls::rustls::{sign::CertifiedKey, ServerName};
+use tokio_rustls::rustls::{pki_types::ServerName, sign::CertifiedKey};
 
 use crate::{
     config_client::{ConfigClient, StorageConfigClientInterface},
@@ -352,7 +352,8 @@ impl AcmeCertificateRetreiver {
         &self,
         provider: &Provider,
     ) -> Result<Arc<Account<AcmeClient>>, AcmeError> {
-        let server_name = ServerName::try_from(provider.hostname()).expect("Hardcoded hostname");
+        let server_name =
+            ServerName::try_from(provider.hostname().to_owned()).expect("Hardcoded hostname");
         let acme_client = AcmeClient::new(server_name);
 
         let directory =

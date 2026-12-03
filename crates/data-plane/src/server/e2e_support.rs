@@ -2,18 +2,19 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio_rustls::client::TlsStream as ClientTlsStream;
-use tokio_rustls::rustls::client::{ServerCertVerified, ServerCertVerifier};
-use tokio_rustls::rustls::{Certificate, ClientConfig, Error as RustlsError, ServerName};
+use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::ClientConfig;
 use tokio_rustls::TlsConnector;
 
 use shared::server::TcpServer;
 
+use crate::base_tls_client::OpenServerCertVerifier;
 use crate::e3client::E3Client;
 use crate::server::config::AcceptorConfig;
 use crate::server::handshake::TlsHandshaker;
@@ -49,29 +50,13 @@ pub fn seed_enclave_context() {
 // TLS client
 // ---------------------------------------------------------------------------
 
-/// Client-side verifier that trusts any server cert. Identity in this product
-/// comes from attestation, not the TLS PKI; for tests we only care that the
-/// real handshake + data path work (mirrors the repo's `OpenServerCertVerifier`).
-struct AcceptAnyServerCert;
-
-impl ServerCertVerifier for AcceptAnyServerCert {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &Certificate,
-        _intermediates: &[Certificate],
-        _server_name: &ServerName,
-        _scts: &mut dyn Iterator<Item = &[u8]>,
-        _ocsp_response: &[u8],
-        _now: SystemTime,
-    ) -> Result<ServerCertVerified, RustlsError> {
-        Ok(ServerCertVerified::assertion())
-    }
-}
-
+/// Client config that trusts any server cert. Identity in this product comes
+/// from attestation, not the TLS PKI; for tests we only care that the real
+/// handshake + data path work.
 pub fn test_tls_connector() -> TlsConnector {
     let config = ClientConfig::builder()
-        .with_safe_defaults()
-        .with_custom_certificate_verifier(Arc::new(AcceptAnyServerCert))
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(OpenServerCertVerifier))
         .with_no_client_auth();
     TlsConnector::from(Arc::new(config))
 }

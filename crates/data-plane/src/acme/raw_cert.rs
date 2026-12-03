@@ -13,10 +13,9 @@ use crate::config_client::{ConfigClient, StorageConfigClientInterface};
 
 use super::{error::AcmeError, utils};
 use serde::{Deserialize, Serialize};
-use tokio_rustls::rustls::{
-    sign::{self, CertifiedKey},
-    Certificate, PrivateKey,
-};
+use tokio_rustls::rustls::sign::CertifiedKey;
+
+use crate::server::tls::certified_key_from_der;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RawAcmeCertificate {
@@ -105,9 +104,6 @@ impl RawAcmeCertificate {
         x509s: Vec<X509>,
         private_key: PKey<Private>,
     ) -> Result<CertifiedKey, AcmeError> {
-        let der_encoded_private_key = private_key.private_key_to_der()?;
-        let ecdsa_private_key = sign::any_ecdsa_type(&PrivateKey(der_encoded_private_key))?;
-
         let mut pem_certs = Vec::new();
         for cert in x509s.iter() {
             let pem_encoded_cert: Vec<u8> = cert.to_pem()?;
@@ -117,12 +113,8 @@ impl RawAcmeCertificate {
         let combined_pem_encoded_certs: Vec<u8> = pem_certs.concat();
         let parsed_pems = pem::parse_many(combined_pem_encoded_certs)?;
 
-        let cert_chain: Vec<Certificate> = parsed_pems
-            .into_iter()
-            .map(|p| Certificate(p.contents))
-            .collect();
-        let cert_and_key = CertifiedKey::new(cert_chain, ecdsa_private_key);
-        Ok(cert_and_key)
+        let cert_chain: Vec<Vec<u8>> = parsed_pems.into_iter().map(|p| p.contents).collect();
+        Ok(certified_key_from_der(cert_chain, &private_key)?)
     }
 
     pub async fn persist(&self, config_client: &ConfigClient) -> Result<(), AcmeError> {

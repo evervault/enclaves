@@ -12,7 +12,7 @@ use serde_json::value::Value;
 use std::ops::Deref;
 use tokio_retry::strategy::{jitter, ExponentialBackoff};
 use tokio_retry::Retry;
-use tokio_rustls::rustls::ServerName;
+use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::TlsConnector;
 
 type E3Error = ClientError;
@@ -103,8 +103,8 @@ impl E3Client {
         let tls_connector =
             TlsConnector::from(std::sync::Arc::new(get_tls_client_config(verifier)));
 
-        let server_name = ServerName::try_from(configuration::get_e3_host().as_str())
-            .expect("Hardcoded hostname");
+        let server_name =
+            ServerName::try_from(configuration::get_e3_host()).expect("Hardcoded hostname");
 
         Self {
             base_client: BaseClient::new(tls_connector, server_name, shared::ENCLAVE_CRYPTO_PORT),
