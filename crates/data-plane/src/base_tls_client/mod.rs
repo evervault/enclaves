@@ -1,4 +1,5 @@
 pub mod error;
+pub mod https_connector;
 pub use error::ClientError;
 pub mod server_cert_verifier;
 pub mod tls_client_config;
@@ -7,7 +8,7 @@ pub use server_cert_verifier::OpenServerCertVerifier;
 use hyper::client::conn::{Connection as HyperConnection, SendRequest};
 use hyper::header::HeaderValue;
 use hyper::{Body, HeaderMap, Response};
-use tokio_rustls::rustls::ServerName;
+use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::{client::TlsStream, TlsConnector};
 
 use crate::connection::{self, Connection};
@@ -17,7 +18,7 @@ use shared::{CLIENT_MAJOR_VERSION, CLIENT_VERSION};
 #[derive(Clone)]
 pub struct BaseClient {
     tls_connector: TlsConnector,
-    server_name: ServerName,
+    server_name: ServerName<'static>,
     port: u16,
 }
 
@@ -28,7 +29,7 @@ pub enum AuthType {
 }
 
 impl BaseClient {
-    pub fn new(tls_connector: TlsConnector, server_name: ServerName, port: u16) -> Self {
+    pub fn new(tls_connector: TlsConnector, server_name: ServerName<'static>, port: u16) -> Self {
         Self {
             tls_connector,
             server_name,

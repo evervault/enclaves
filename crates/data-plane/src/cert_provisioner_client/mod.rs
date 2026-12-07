@@ -6,7 +6,7 @@ use shared::server::config_server::requests::{
     ConfigServerPayload, GetCertRequestDataPlane, GetCertResponseDataPlane,
     GetSecretsResponseDataPlane,
 };
-use tokio_rustls::rustls::ServerName;
+use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::TlsConnector;
 
 use crate::base_tls_client::tls_client_config::get_tls_client_config;
@@ -33,7 +33,7 @@ impl CertProvisionerClient {
         let tls_connector =
             TlsConnector::from(std::sync::Arc::new(get_tls_client_config(verifier)));
 
-        let server_name = ServerName::try_from(configuration::get_cert_provisioner_host().as_str())
+        let server_name = ServerName::try_from(configuration::get_cert_provisioner_host())
             .expect("Hardcoded hostname");
 
         Self {

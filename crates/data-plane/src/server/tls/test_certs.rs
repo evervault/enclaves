@@ -7,8 +7,7 @@ use openssl::nid::Nid;
 use openssl::pkey::{PKey, Private};
 use openssl::x509::extension::{BasicConstraints, KeyUsage, SubjectKeyIdentifier};
 use openssl::x509::{X509NameBuilder, X509};
-use tokio_rustls::rustls::sign::{self, CertifiedKey};
-use tokio_rustls::rustls::{Certificate, PrivateKey};
+use tokio_rustls::rustls::sign::CertifiedKey;
 
 /// Self-signed CA cert + key (used to stand in for the intermediate CA the
 /// provisioner would hand the data plane).
@@ -99,12 +98,8 @@ pub(crate) fn generate_cert() -> Result<(X509, PKey<Private>), ErrorStack> {
 /// trusted cert store in tests).
 pub(crate) fn generate_end_cert() -> CertifiedKey {
     let (cert, key) = generate_cert().unwrap();
-    let der_encoded_private_key = key.private_key_to_der().unwrap();
-    let ecdsa_private_key = sign::any_ecdsa_type(&PrivateKey(der_encoded_private_key)).unwrap();
-    let pem_encoded_cert: Vec<u8> = cert.to_pem().unwrap();
-    let parsed_pem = pem::parse(&pem_encoded_cert).unwrap();
-    let cert_chain: Vec<Certificate> = vec![Certificate(parsed_pem.contents)];
-    CertifiedKey::new(cert_chain, ecdsa_private_key)
+    let cert_der = cert.to_der().unwrap();
+    super::certified_key_from_der(vec![cert_der], &key).unwrap()
 }
 
 /// Build a real `TlsAcceptor` backed by the attestable cert resolver and a
@@ -119,7 +114,6 @@ pub(crate) fn test_tls_acceptor() -> tokio_rustls::TlsAcceptor {
     let resolver =
         AttestableCertResolver::new(ca_cert, ca_key).expect("EnclaveContext must be seeded");
     let mut config = ServerConfig::builder()
-        .with_safe_defaults()
         .with_no_client_auth()
         .with_cert_resolver(Arc::new(resolver));
     config.alpn_protocols.push(b"http/1.1".to_vec());

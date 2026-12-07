@@ -16,9 +16,8 @@ use std::sync::RwLock;
 #[cfg(not(feature = "enclave"))]
 use std::time::Duration;
 use std::time::SystemTime;
-use tokio_rustls::rustls::server::ResolvesServerCert;
-use tokio_rustls::rustls::sign::{self, CertifiedKey};
-use tokio_rustls::rustls::{Certificate, PrivateKey};
+use tokio_rustls::rustls::server::{ClientHello, ResolvesServerCert};
+use tokio_rustls::rustls::sign::CertifiedKey;
 
 use crate::server::error::{ServerResult, TlsError};
 use crate::EnclaveContext;
@@ -277,19 +276,13 @@ impl AttestableCertResolver {
         intermediate_cert: X509,
         private_key: PKey<Private>,
     ) -> ServerResult<CertifiedKey> {
-        let der_encoded_private_key = private_key.private_key_to_der()?;
-        let ecdsa_private_key = sign::any_ecdsa_type(&PrivateKey(der_encoded_private_key))?;
         let pem_encoded_leaf_cert: Vec<u8> = leaf_cert.to_pem()?;
         let pem_encoded_intermediate_cert: Vec<u8> = intermediate_cert.to_pem()?;
         let combined_pem_encoded_certs: Vec<u8> =
             [pem_encoded_leaf_cert, pem_encoded_intermediate_cert].concat();
         let parsed_pems = pem::parse_many(combined_pem_encoded_certs)?;
-        let cert_chain: Vec<Certificate> = parsed_pems
-            .into_iter()
-            .map(|p| Certificate(p.contents))
-            .collect();
-        let cert_and_key = CertifiedKey::new(cert_chain, ecdsa_private_key);
-        Ok(cert_and_key)
+        let cert_chain: Vec<Vec<u8>> = parsed_pems.into_iter().map(|p| p.contents).collect();
+        super::certified_key_from_der(cert_chain, &private_key)
     }
 
     fn resolve_cert_using_sni(&self, server_name: Option<&str>) -> Option<Arc<CertifiedKey>> {
@@ -344,11 +337,16 @@ impl AttestableCertResolver {
     }
 }
 
+// Manual impl so the CA private key is never written to logs.
+impl std::fmt::Debug for AttestableCertResolver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AttestableCertResolver")
+            .finish_non_exhaustive()
+    }
+}
+
 impl ResolvesServerCert for AttestableCertResolver {
-    fn resolve(
-        &self,
-        client_hello: tokio_rustls::rustls::server::ClientHello,
-    ) -> Option<Arc<CertifiedKey>> {
+    fn resolve(&self, client_hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
         self.resolve_cert_using_sni(client_hello.server_name())
     }
 }
@@ -373,7 +371,7 @@ mod tests {
     fn parse_x509_from_rustls_certified_key(cert: &CertifiedKey) -> X509 {
         let cert_chain = cert.cert.clone();
         let end_node = cert_chain[0].clone();
-        X509::from_der(end_node.0.as_bytes()).unwrap()
+        X509::from_der(end_node.as_ref()).unwrap()
     }
 
     macro_rules! get_digest {

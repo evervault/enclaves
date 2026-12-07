@@ -48,7 +48,9 @@ pub enum AcmeError {
     #[error("PEM Error - {0:?}")]
     PEMError(#[from] pem::PemError),
     #[error("Rustls Error - {0:?}")]
-    RustlsSignError(#[from] tokio_rustls::rustls::sign::SignError),
+    RustlsError(#[from] tokio_rustls::rustls::Error),
+    #[error("TLS Error - {0:?}")]
+    TlsError(#[from] crate::server::error::TlsError),
     #[error("Failed to access context - {0}")]
     ContextError(#[from] ContextError),
     #[error("System Time Error - {0:?}")]

@@ -1,12 +1,25 @@
-use tokio_rustls::rustls::{Certificate, PrivateKey};
+use tokio_rustls::rustls::pki_types::pem::PemObject;
+use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use crate::configuration;
 use crate::error::{Result, ServerError};
 
-#[derive(Clone)]
 pub struct CertProvisionerMtlsCerts {
-    root_certificate: Certificate,
-    client_key_pair: (Vec<Certificate>, PrivateKey),
+    root_certificate: CertificateDer<'static>,
+    client_key_pair: (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>),
+}
+
+// `PrivateKeyDer` does not implement `Clone` to discourage accidental copies of key material.
+impl Clone for CertProvisionerMtlsCerts {
+    fn clone(&self) -> Self {
+        Self {
+            root_certificate: self.root_certificate.clone(),
+            client_key_pair: (
+                self.client_key_pair.0.clone(),
+                self.client_key_pair.1.clone_key(),
+            ),
+        }
+    }
 }
 
 impl CertProvisionerMtlsCerts {
@@ -28,18 +41,21 @@ impl CertProvisionerMtlsCerts {
         })
     }
 
-    pub fn root_cert(&self) -> Certificate {
+    pub fn root_cert(&self) -> CertificateDer<'static> {
         self.root_certificate.clone()
     }
 
-    pub fn client_key_pair(&self) -> (Vec<Certificate>, PrivateKey) {
-        self.client_key_pair.clone()
+    pub fn client_key_pair(&self) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
+        (
+            self.client_key_pair.0.clone(),
+            self.client_key_pair.1.clone_key(),
+        )
     }
 }
 
-fn parse_client_certs(mut client_cert_raw: &[u8]) -> Result<Vec<Certificate>> {
-    let certs: Vec<Certificate> = rustls_pemfile::certs(&mut client_cert_raw)
-        .map(|certs| certs.into_iter().map(Certificate).collect())
+fn parse_client_certs(client_cert_raw: &[u8]) -> Result<Vec<CertificateDer<'static>>> {
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(client_cert_raw)
+        .collect::<std::result::Result<_, _>>()
         .map_err(|err| {
             ServerError::CertProvisionerMtls(format!(
                 "Couldn't parse cert-provisioner client cert. Error:   {err}"
@@ -55,25 +71,24 @@ fn parse_client_certs(mut client_cert_raw: &[u8]) -> Result<Vec<Certificate>> {
     Ok(certs)
 }
 
-fn parse_client_key(mut client_key_raw: &[u8]) -> Result<PrivateKey> {
-    let parsed_keys = rustls_pemfile::pkcs8_private_keys(&mut client_key_raw).map_err(|err| {
-        ServerError::CertProvisionerMtls(format!(
-            "Couldn't parse cert-provisioner client key from secrets. Error: {err}"
-        ))
-    })?;
+fn parse_client_key(client_key_raw: &[u8]) -> Result<PrivateKeyDer<'static>> {
+    let first_key = PrivatePkcs8KeyDer::pem_slice_iter(client_key_raw)
+        .next()
+        .ok_or_else(|| {
+            ServerError::CertProvisionerMtls("No client key present in input to parse.".to_string())
+        })?
+        .map_err(|err| {
+            ServerError::CertProvisionerMtls(format!(
+                "Couldn't parse cert-provisioner client key from secrets. Error: {err}"
+            ))
+        })?;
 
-    if parsed_keys.is_empty() {
-        return Err(ServerError::CertProvisionerMtls(
-            "No client key present in input to parse.".to_string(),
-        ));
-    };
-
-    Ok(PrivateKey(parsed_keys[0].clone()))
+    Ok(PrivateKeyDer::Pkcs8(first_key))
 }
 
-fn parse_root_cert(mut root_cert_raw: &[u8]) -> Result<Certificate> {
-    let certs: Vec<Certificate> = rustls_pemfile::certs(&mut root_cert_raw)
-        .map(|certs| certs.into_iter().map(Certificate).collect())
+fn parse_root_cert(root_cert_raw: &[u8]) -> Result<CertificateDer<'static>> {
+    let mut certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(root_cert_raw)
+        .collect::<std::result::Result<_, _>>()
         .map_err(|err| {
             ServerError::CertProvisionerMtls(format!(
                 "Couldn't parse cert-provisioner root cert. Error: {err}"
@@ -86,7 +101,7 @@ fn parse_root_cert(mut root_cert_raw: &[u8]) -> Result<Certificate> {
         ));
     };
 
-    Ok(certs[0].clone())
+    Ok(certs.remove(0))
 }
 
 #[test]

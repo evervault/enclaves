@@ -12,7 +12,8 @@ use shared::{CLIENT_MAJOR_VERSION, CLIENT_VERSION};
 use tokio::net::TcpStream;
 use tokio_rustls::{
     client::TlsStream,
-    rustls::{Certificate, PrivateKey, RootCertStore, ServerName},
+    rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName},
+    rustls::RootCertStore,
 };
 
 const CERT_PROVISIONER_MTLS_PORT: i32 = 3443;
@@ -36,15 +37,15 @@ async fn get_socket() -> Result<TcpStream> {
 }
 
 fn get_mtls_connector(
-    root_certificate: Certificate,
-    client_key_pair: (Vec<Certificate>, PrivateKey),
+    root_certificate: CertificateDer<'static>,
+    client_key_pair: (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>),
 ) -> tokio_rustls::TlsConnector {
     let mut root_store = RootCertStore::empty();
     root_store
-        .add(&root_certificate)
+        .add(root_certificate)
         .expect("Failed to add cert to root for talking to cert provisioner");
 
-    let base_config_builder = tokio_rustls::rustls::ClientConfig::builder().with_safe_defaults();
+    let base_config_builder = tokio_rustls::rustls::ClientConfig::builder();
 
     let (client_cert_chain, client_key) = client_key_pair;
     let mtls_connector_config = base_config_builder
@@ -70,16 +71,16 @@ fn get_token_request_metadata_from_env() -> GetCertTokenRequestControlPlane {
 #[derive(Clone)]
 pub struct CertProvisionerClient {
     mtls_connector: tokio_rustls::TlsConnector,
-    server_name: ServerName,
+    server_name: ServerName<'static>,
 }
 
 impl CertProvisionerClient {
     pub fn new(
-        client_key_pair: (Vec<Certificate>, PrivateKey),
-        root_certificate: Certificate,
+        client_key_pair: (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>),
+        root_certificate: CertificateDer<'static>,
     ) -> Self {
-        let server_name: ServerName =
-            ServerName::try_from(configuration::get_cert_provisoner_sni().as_str())
+        let server_name: ServerName<'static> =
+            ServerName::try_from(configuration::get_cert_provisoner_sni())
                 .expect("Hardcoded hostnames");
 
         Self {

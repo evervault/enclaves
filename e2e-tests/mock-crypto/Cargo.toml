@@ -6,14 +6,13 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-axum = "0.5.16"
-axum-server = { version = "0.5.0", features = ["tls-rustls"] }
+axum = "0.8.4"
+axum-server = { version = "0.7.2", default-features = false, features = ["tls-rustls-no-provider"] }
 tokio = {version="1.24.2", features=["macros", "rt-multi-thread"]}
 lazy_static = "1.4.0"
 serde_json = "1.0.114"
 serde = { version="1.0.200", features = ["derive"] }
-rustls = "0.21.12"
-rustls-pemfile = "1.0.4"
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 serde_cbor = "0.11.2"
 base64 = "0.13.0"
 rand = { version = "0.8.5" }

@@ -67,9 +67,7 @@ pub static TRUSTED_PUB_CERT: OnceCell<Vec<u8>> = OnceCell::new();
 
 /// Get sane defaults for TLS Server config
 fn get_base_config() -> ConfigBuilder<ServerConfig, WantsServerCert> {
-    ServerConfig::builder()
-        .with_safe_defaults()
-        .with_no_client_auth()
+    ServerConfig::builder().with_no_client_auth()
 }
 
 pub async fn build_attestable_server_config(

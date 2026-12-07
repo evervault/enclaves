@@ -3,7 +3,6 @@ use crate::crypto::attest::AttestationError;
 use crate::ContextError;
 use std::{num::TryFromIntError, time::SystemTimeError};
 use thiserror::Error;
-use tokio_rustls::rustls::sign::SignError;
 
 #[derive(Error, Debug)]
 pub enum TlsError {
@@ -24,8 +23,6 @@ pub enum TlsError {
     Attestation(#[from] AttestationError),
     #[error("OpensslError")]
     OpensslError(#[from] openssl::error::ErrorStack),
-    #[error("SignError")]
-    SignError(#[from] SignError),
     #[error("PemError")]
     PemError(#[from] pem::PemError),
     #[error("CertProvisionerError - {0}")]
