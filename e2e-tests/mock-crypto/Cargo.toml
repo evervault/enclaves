@@ -12,7 +12,7 @@ tokio = {version="1.24.2", features=["macros", "rt-multi-thread"]}
 lazy_static = "1.4.0"
 serde_json = "1.0.114"
 serde = { version="1.0.200", features = ["derive"] }
-rustls = { version = "0.23.31", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 serde_cbor = "0.11.2"
 base64 = "0.13.0"
 rand = { version = "0.8.5" }
