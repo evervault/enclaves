@@ -1,6 +1,8 @@
 FROM amazonlinux:2023
-RUN yum -y update
-RUN yum install -y aws-nitro-enclaves-cli
+RUN dnf -y upgrade --releasever=latest && \
+    dnf -y install --releasever=latest aws-nitro-enclaves-cli && \
+    dnf clean all && \
+    rm -rf /var/cache/dnf
 
 COPY ./control-plane .
 RUN chmod a+x ./control-plane
