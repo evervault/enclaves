@@ -20,6 +20,10 @@ const DNS_SERVER_OVERRIDE_KEY: &str = "EV_CONTROL_PLANE_DNS_SERVER";
 // All 6 default resolvers must fit within the data plane's 10s lookup limit.
 const RESOLVER_TIMEOUT: Duration = Duration::from_millis(1500);
 
+// https://www.rfc-editor.org/rfc/rfc1035#section-4.1.1
+const RCODE_SERVFAIL: u8 = 2;
+const RCODE_REFUSED: u8 = 5;
+
 lazy_static::lazy_static! {
   pub static ref DNS_SERVERS: Vec<IpAddr> = vec![
     IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)),        // Cloudflare Primary
@@ -105,6 +109,7 @@ impl DnsProxy {
         let packet_size = stream.read(&mut request_buffer).await?;
         let request = &request_buffer[..packet_size];
 
+        let mut failure_response = None;
         for dns_service in dns_services {
             let target_ip = dns_service.ip();
             let dns_req_timing = std::time::Instant::now();
@@ -117,9 +122,17 @@ impl DnsProxy {
             let elapsed = dns_req_timing.elapsed().as_millis();
             match dns_lookup {
                 Ok(response) => {
+                    let rcode = response[3] & 0x0f;
+                    if matches!(rcode, RCODE_SERVFAIL | RCODE_REFUSED) {
+                        log::error!("DNS failure response from {target_ip}. Response code: {rcode}. Elapsed: {elapsed}ms");
+                        failure_response = Some(response);
+                        continue;
+                    }
                     stream.write_all(&response).await?;
                     stream.flush().await?;
-                    log::info!("DNS Resolved successfully after: {elapsed}ms");
+                    log::info!(
+                        "DNS Resolved successfully after: {elapsed}ms. Response code: {rcode}"
+                    );
                     return Ok(());
                 }
                 Err(ServerError::EgressError(e)) => {
@@ -130,6 +143,10 @@ impl DnsProxy {
                     "Error proxying dns connection to {target_ip}: {e}. Elapsed: {elapsed}ms"
                 ),
             }
+        }
+        if let Some(response) = failure_response {
+            stream.write_all(&response).await?;
+            stream.flush().await?;
         }
         Ok(())
     }
@@ -159,28 +176,32 @@ mod tests {
     const QUERY: &[u8] =
         b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01";
 
-    #[tokio::test]
-    async fn falls_through_to_next_resolver_when_first_is_silent() {
-        let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let working = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let resolvers = [silent.local_addr().unwrap(), working.local_addr().unwrap()];
+    fn response_with_rcode(rcode: u8) -> Vec<u8> {
+        let mut response = QUERY.to_vec();
+        response[2] |= 0x80;
+        response[3] |= rcode;
+        response
+    }
 
-        let mut expected = QUERY.to_vec();
-        expected[2] |= 0x80;
-        let response = expected.clone();
+    async fn resolver(response: Vec<u8>) -> SocketAddr {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = socket.local_addr().unwrap();
         tokio::spawn(async move {
             let mut buffer = [0; 512];
-            let (amt, src) = working.recv_from(&mut buffer).await.unwrap();
+            let (amt, src) = socket.recv_from(&mut buffer).await.unwrap();
             assert_eq!(&buffer[..amt], QUERY);
-            working.send_to(&response, src).await.unwrap();
+            socket.send_to(&response, src).await.unwrap();
         });
+        addr
+    }
 
+    async fn resolve(resolvers: &[SocketAddr]) -> Vec<u8> {
         let (mut client, mut server) = tokio::io::duplex(1024);
         client.write_all(QUERY).await.unwrap();
         let allowed = get_egress_allow_list("example.com".to_string());
         timeout(
             Duration::from_secs(5),
-            DnsProxy::proxy_dns_connection(&resolvers, &mut server, &allowed),
+            DnsProxy::proxy_dns_connection(resolvers, &mut server, &allowed),
         )
         .await
         .unwrap()
@@ -189,6 +210,49 @@ mod tests {
 
         let mut received = Vec::new();
         client.read_to_end(&mut received).await.unwrap();
-        assert_eq!(received, expected);
+        received
+    }
+
+    #[tokio::test]
+    async fn falls_through_to_next_resolver_when_first_is_silent() {
+        let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let resolvers = [
+            silent.local_addr().unwrap(),
+            resolver(response_with_rcode(0)).await,
+        ];
+        assert_eq!(resolve(&resolvers).await, response_with_rcode(0));
+    }
+
+    #[tokio::test]
+    async fn falls_through_to_next_resolver_on_failure_response() {
+        for rcode in [RCODE_SERVFAIL, RCODE_REFUSED] {
+            let resolvers = [
+                resolver(response_with_rcode(rcode)).await,
+                resolver(response_with_rcode(0)).await,
+            ];
+            assert_eq!(resolve(&resolvers).await, response_with_rcode(0));
+        }
+    }
+
+    #[tokio::test]
+    async fn returns_nxdomain_without_failover() {
+        let resolvers = [
+            resolver(response_with_rcode(3)).await,
+            resolver(response_with_rcode(0)).await,
+        ];
+        assert_eq!(resolve(&resolvers).await, response_with_rcode(3));
+    }
+
+    #[tokio::test]
+    async fn returns_failure_response_when_no_resolver_succeeds() {
+        let silent = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let resolvers = [
+            resolver(response_with_rcode(RCODE_SERVFAIL)).await,
+            silent.local_addr().unwrap(),
+        ];
+        assert_eq!(
+            resolve(&resolvers).await,
+            response_with_rcode(RCODE_SERVFAIL)
+        );
     }
 }
